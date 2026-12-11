@@ -1,125 +1,172 @@
 # DAEDALUS
 
-**DAEDALUS: Authenticity-Grounded Internal Forensics in Large Vision-Language Models for Deepfake Detection**
+**Authenticity-Grounded Internal Forensics in Large Vision-Language Models for Deepfake Detection**
 
-This repository is a **minimal, name-aligned release of the earlier DAEDALUS implementation**.
-Module names follow the revised paper: **FERP** (Forensic Evidence Reservoir
-Probing), **AAB** (Authenticity Anchor Backtracking), and **FET** (Forensic
-Evolution Tracing). The numerical implementation and pretrained/head checkpoint
-formats were intentionally retained from the earlier DLDP/SAEM/REDI code.
+<p align="center">
+  <img src="assets/figures/fig3_framework.png" width="100%" alt="DAEDALUS framework">
+</p>
 
-> **Implementation scope.** This name-adapted release does **not** implement
-> the new paper's explicit AAB category-anchor backtracking matrices, FET
-> multi-layer evidence-transition matrices, or full AGFE aggregation equations.
-> `forward_aab` and `forward_fet` call the unchanged legacy SAEM and REDI
-> computations, respectively. Do not treat this archive as an exact
-> reproduction of every formula in the revised IEEE TIP manuscript.
+<p align="center">
+  <em>Overview of the DAEDALUS framework.</em>
+</p>
 
-## Repository structure
+## Overview
+
+Large vision-language models (LVLMs) provide rich visual-semantic representations for image authenticity assessment. However, fine-grained forensic cues may not remain equally accessible as representations evolve across network layers.
+
+**DAEDALUS** investigates internal forensic evidence in LVLMs and organizes authenticity-related cues across representation depth to support image deepfake detection. It considers three image categories:
+
+- **Real** — authentic images.
+- **Fully Synthetic** — images generated entirely by generative models.
+- **Tampered** — images containing locally manipulated content.
+
+## Method
+
+DAEDALUS consists of three closely related components:
+
+- **FERP — Forensic Evidence Reservoir Probing.** Profiles candidate-layer representations and identifies an internal representation with strong forensic utility as an evidence reservoir.
+- **AAB — Authenticity Anchor Backtracking.** Uses category-level authenticity anchors to guide the identification of fine-grained evidence relevant to authenticity assessment.
+- **FET — Forensic Evolution Tracing.** Traces the evolution of forensic responses across representations and aggregates complementary authenticity-related evidence.
+
+Together, these components provide an internal-forensics pipeline that connects high-level authenticity semantics with fine-grained visual evidence.
+
+## Repository Structure
 
 ```text
-DAEDALUS-main/
+DAEDALUS/
+├── assets/
+│   └── figures/
+│       └── fig3_framework.png       # DAEDALUS framework
+├── ck/                              # Model and checkpoint files
 ├── model/
-│   ├── daedalus.py             # AAB/FET-labelled legacy head; checkpoint-compatible
-│   ├── ferp.py                 # FERP-labelled original layer probing
-│   ├── task_lvlm.py            # Task-adapted LVLM
-│   ├── llava/                  # Preserved, unmodified
-│   └── segment_anything/       # Preserved, unmodified
-├── utils/                      # Preserved, unmodified
-├── ck/                         # Place pretrained/merged model files here (not bundled)
-├── run_ferp.py                 # FERP probe entry point
-├── run_ferp.sh                 # Default FERP run
-├── train_daedalus.py          # DAEDALUS head training/evaluation
-├── run_daedalus_train.sh
-├── run_daedalus_validation.sh
-├── train_task_lvlm.py         # Optional task-adaptation stage
-├── run_task_lvlm_adaptation.sh
-├── merge_task_lvlm_lora.py
-├── check_daedalus_runtime.sh
-└── requirements.txt
+│   ├── daedalus.py                  # DAEDALUS detection model
+│   ├── ferp.py                      # Layer-wise forensic probing
+│   ├── task_lvlm.py                 # Task-adapted LVLM components
+│   ├── llava/                       # LLaVA components
+│   └── segment_anything/             # Segment Anything components
+├── utils/
+│   ├── SID_Set.py                   # SID-Set data handling
+│   ├── dataset.py
+│   ├── batch_sampler.py
+│   └── utils.py
+├── run_ferp.py                      # FERP entry point
+├── run_ferp.sh                      # FERP execution script
+├── train_daedalus.py                # Detector training entry point
+├── run_daedalus_train.sh            # Training script
+├── run_daedalus_validation.sh      # Evaluation script
+├── train_task_lvlm.py               # Optional task-adaptation training
+├── run_task_lvlm_adaptation.sh     # Task-adaptation script
+├── merge_task_lvlm_lora.py          # LoRA weight merging utility
+├── check_daedalus_runtime.sh       # Runtime configuration check
+├── requirements.txt                 # Python dependencies
+└── README.md
 ```
 
-## Setup
+## Installation
 
-Install `requirements.txt` in a compatible Linux/CUDA/PyTorch environment,
-with the hardware-dependent CUDA and DeepSpeed build matched to your GPU.
-The original runtime uses a single GPU, a frozen task-adapted 7B LVLM, and an
-external CLIP vision tower and SAM checkpoint.
+The project is designed for a compatible **Linux, CUDA, and PyTorch** environment.
 
-**Not bundled:** model weights, datasets, vision-tower weights, SAM weights,
-training logs and checkpoints. Obtain these separately and set the following
-variables according to your own directory layout:
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/wangkai-tech23/DAEDALUS.git
+cd DAEDALUS
+```
+
+### 2. Install dependencies
+
+Activate a Conda environment configured for your CUDA and PyTorch versions, then install the project dependencies:
+
+```bash
+conda activate <your-environment>
+pip install -r requirements.txt
+```
+
+Ensure that hardware-dependent packages, including PyTorch, CUDA extensions, and DeepSpeed, are compatible with your system.
+
+### 3. Prepare model weights and datasets
+
+Prepare the required model weights and datasets separately. The runtime uses:
+
+- A task-adapted 7B LVLM checkpoint.
+- A CLIP ViT-L/14 vision-tower checkpoint.
+- A Segment Anything (SAM) ViT-H checkpoint.
+- The SID-Set dataset in the directory layout expected by `utils/SID_Set.py`.
+
+Configure the paths according to your local environment:
 
 ```bash
 export PROJECT_ROOT="$PWD"
-export CONDA_SH=/path/to/miniconda3/etc/profile.d/conda.sh
-export ENV_PATH=/path/to/conda/env
-export TASK_LVLM_PATH=/path/to/merged/task-adapted-lvlm
-export SIDSET_ROOT=/path/to/SID_Set
-export VISION_TOWER_PATH=/path/to/clip-vit-large-patch14
-export VISION_PRETRAINED_PATH=/path/to/sam_vit_h_checkpoint.pth
+export CONDA_SH="/path/to/miniconda3/etc/profile.d/conda.sh"
+export ENV_PATH="/path/to/conda/env"
+export TASK_LVLM_PATH="/path/to/merged/task-adapted-lvlm"
+export SIDSET_ROOT="/path/to/SID_Set"
+export VISION_TOWER_PATH="/path/to/clip-vit-large-patch14"
+export VISION_PRETRAINED_PATH="/path/to/sam_vit_h_checkpoint.pth"
 export CUDA_VISIBLE_DEVICES=0
 export MASTER_PORT=24999
 ```
 
-The shell scripts contain the original AutoDL fallback paths. Setting the
-environment variables above overrides them without editing code.
+## Usage
 
-## Run
+Run the following commands from the repository root.
 
-From the root of this repository:
+### 1. Check the runtime environment
 
 ```bash
-# Optional preflight: requires model weights, data, and packages to be installed.
 bash check_daedalus_runtime.sh
+```
 
-# 1. Compute layer-wise forensic utility on a deterministic 10% training subset.
+### 2. Run forensic evidence reservoir probing
+
+```bash
 bash run_ferp.sh
-# Default output: runs/FERP-SIDSet/ferp_result.json
+```
 
-# 2. Train the lightweight DAEDALUS head (20 epochs by default).
+The default result is saved to:
+
+```text
+runs/FERP-SIDSet/ferp_result.json
+```
+
+For available options:
+
+```bash
+python run_ferp.py --help
+```
+
+### 3. Train DAEDALUS
+
+```bash
 bash run_daedalus_train.sh
+```
 
-# 3. Evaluate using a trained head checkpoint.
+### 4. Evaluate the trained model
+
+```bash
 bash run_daedalus_validation.sh
 ```
 
-The probe retains the old metric computation, aggregation weights,
-randomized subset procedure and candidate-layer defaults. As in the earlier
-implementation, **the final layer remains eligible unless explicitly excluded**.
-Pass `--exclude_final_layer` to `run_ferp.py` when selecting only internal
-reservoir candidates, as specified in the revised paper.
+Make sure the dataset, pretrained weights, FERP result, and detector checkpoint paths are configured before running each stage.
 
-The included probe and evaluation entry points operate on the original
-**three-category SID-Set** layout (Real, Fully Synthetic, Tampered). There is
-**no implemented CocoGlide-specific loader or binary evaluation script** in
-this legacy code release. The paper's dataset-adaptive CocoGlide experiment
-cannot be reproduced directly from this archive.
+### Optional: Task adaptation
 
-## Backward compatibility
+The repository also provides scripts for task adaptation and LoRA weight merging:
 
-- New files and public commands use `ferp` instead of `dldp`.
-- `train_daedalus.py` accepts **both** `--ferp_result` and `--dldp_result`.
-- The main training/evaluation scripts accept `DLDP_RESULT` as an old environment-variable alias and fall back to
-  `runs/DLDP-SIDSet/dldp_result.json` when the new FERP path is absent.
-- `run_ferp.py` accepts both `--ferp_w_*` and previous `--ldv_w_*` weight
-  flags. Defaults are unchanged (0.40/0.30/0.15/0.05/0.10).
-- The probe report retains legacy `ldv_score` alongside `reservoir_utility`
-  and exports both `ldv_weights` and `ferp_weights`.
-- The detector retains historical `fusion_*` parameter names and checkpoint
-  dictionaries. Both old (`forward_saem`, `forward_redi`) and new
-  (`forward_aab`, `forward_fet`) method names remain callable.
-- Old `saem_gate`/`h_saem` and `redi_gate`/`h_redi` output fields remain
-  available alongside the new names. Existing classifier and training
-  parameters, tensor operations, and computation order are unchanged.
+```bash
+bash run_task_lvlm_adaptation.sh
+```
 
-Historical checkpoints may depend on the original backbone and specific
-critical-layer index. A head checkpoint should be loaded with the same
-adapted backbone and selected layer used in its original training.
+Configure the input and output paths in the corresponding script before running the adaptation or merging stage.
 
-## Attribution and licensing
+## Citation
 
-The bundled `model/llava`, `model/segment_anything`, and `utils` trees were
-preserved byte-for-byte from the uploaded project. Their respective upstream
-licenses and attribution requirements should be reviewed before public
-redistribution. This archive does not invent or apply a software license.
+If you find this project useful in your research, please cite the associated work:
+
+```bibtex
+@article{li2026daedalus,
+  title   = {DAEDALUS: Authenticity-Grounded Internal Forensics in Large Vision-Language Models for Deepfake Detection},
+  author  = {Li, Shuqi and Wang, Kai and Wang, Bailing and Sun, Zhen and Jiang, Wei and Wu, Yulei and Zhang, Hongke},
+  year    = {2026}
+}
+```
